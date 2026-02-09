@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>LineYou</title>
+    <meta name="description" content="This website is about reservations and details." />
+    <meta name="keywords" content="reservation, line, coffee, lineup, restaurant, website, search" />
+    <meta name="author" content="Faisal Al-Mogharbel" />
+    <link rel="stylesheet" href="LineStyletrining.css" />
+
+    <script>
+        /* LineYou — Progressive Enhancements (no HTML deletion) */
+
+        /* ===== Helpers ===== */
+        const $ = (sel, ctx = document) => ctx.querySelector(sel);
+        const $$ = (sel, ctx = document) => Array.from(ctx.querySelectorAll(sel));
+
+        const phoneKSA = /^05\d{8}$/; 
+        const emailRx = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/i;
+
+        const priceMap = new Map([
+            ["2", 4],
+            ["4", 5],
+            ["6", 6],
+        ]);
+
+        function setHint(el, msg = "", ok = false) {
+            if (!el) return;
+            el.setAttribute("aria-invalid", msg ? "true" : "false");
+            el.style.outline = msg ? "2px solid #ef4444" : "1px solid #e5e7eb";
+            let small = el.nextElementSibling?.classList?.contains("input-hint")
+                ? el.nextElementSibling
+                : null;
+
+            if (!small) {
+                small = document.createElement("small");
+                small.className = "input-hint";
+                small.style.display = "block";
+                small.style.marginTop = "6px";
+                small.style.fontSize = "12px";
+                el.insertAdjacentElement("afterend", small);
+            }
+
+            small.textContent = msg || (ok ? "Looks good ✓" : "");
+            small.style.color = msg ? "#b91c1c" : ok ? "#065f46" : "#6b7280";
+        }
+
+        /* ===== Main ===== */
+        document.addEventListener("DOMContentLoaded", () => {
+            // Get existing elements from your HTML (unchanged)
+            const nameInput = $("#fullName");
+            const phoneInput = $("#phone");
+            const emailInput = $("#email");
+            const seating = $("#seating");
+            const personsSel = $("#persons");
+            const form = $("form");
+            const resetBtn = $('input[type="reset"]');
+            const submitBtn = $('input[type="submit"]');
+            const heroImg = $("img"); // أول صورة في الصفحة
+            const tableCap = $("table caption");
+            const table = $("table");
+
+            // Create a dynamic info bar under persons (no HTML deletion)
+            const infoBar = document.createElement("div");
+            infoBar.id = "liveInfoBar";
+            infoBar.style.margin = "8px 2px 2px";
+            infoBar.style.fontSize = "14px";
+            infoBar.style.fontWeight = "700";
+            infoBar.style.color = "#0f172a";
+            personsSel?.insertAdjacentElement("afterend", infoBar);
+
+            // Restore previous values (LocalStorage)
+            try {
+                const saved = JSON.parse(localStorage.getItem("lineyou_form") || "{}");
+                if (saved.name) nameInput.value = saved.name;
+                if (saved.phone) phoneInput.value = saved.phone;
+                if (saved.email) emailInput.value = saved.email;
+                if (saved.seating) seating.value = saved.seating;
+                if (saved.persons) {
+                    personsSel.value = saved.persons;
+                    updatePriceUI();
+                }
+            } catch { /* ignore */ }
+
+            // Soft effects for hero image (no CSS file required)
+            if (heroImg) {
+                heroImg.style.transition = "transform .25s ease, box-shadow .25s ease, outline-color .25s ease";
+                heroImg.addEventListener("mouseenter", () => {
+                    heroImg.style.transform = "translateY(-3px)";
+                    heroImg.style.boxShadow = "0 18px 40px rgba(0,0,0,.18), 0 6px 16px rgba(0,0,0,.08)";
+                });
+                heroImg.addEventListener("mouseleave", () => {
+                    heroImg.style.transform = "none";
+                    heroImg.style.boxShadow = "0 10px 30px rgba(0,0,0,.10), 0 2px 10px rgba(0,0,0,.06)";
+                });
+            }
+
+            // Table niceties: hover highlight
+            if (table) {
+                table.addEventListener("mouseover", (e) => {
+                    const tr = e.target.closest("tbody tr");
+                    if (!tr) return;
+                    tr.style.background = "#eef6ff";
+                });
+                table.addEventListener("mouseout", (e) => {
+                    const tr = e.target.closest("tbody tr");
+                    if (!tr) return;
+                    tr.style.background = "";
+                });
+            }
+
+            // Live validations
+            nameInput?.addEventListener("input", () => {
+                const v = nameInput.value.trim();
+                setHint(nameInput, v.length < 2 ? "Enter a valid name (2+ chars)" : "", v.length >= 2);
+                persist();
+            });
+
+            phoneInput?.addEventListener("input", () => {
+                const v = phoneInput.value.trim();
+                setHint(phoneInput, v && !phoneKSA.test(v) ? "Use format: 05XXXXXXXX (10 digits)" : "", phoneKSA.test(v));
+                persist();
+            });
+
+            emailInput?.addEventListener("input", () => {
+                const v = emailInput.value.trim();
+                setHint(emailInput, v && !emailRx.test(v) ? "Enter a valid email" : "", emailRx.test(v));
+                persist();
+            });
+
+            seating?.addEventListener("input", persist);
+
+            personsSel?.addEventListener("change", () => {
+                updatePriceUI();
+                persist();
+            });
+
+            // Submit handler
+            form?.addEventListener("submit", (e) => {
+                e.preventDefault();
+                const errors = [];
+
+                // Validate name
+                if (!nameInput.value.trim() || nameInput.value.trim().length < 2) {
+                    errors.push(nameInput);
+                    setHint(nameInput, "Enter a valid name (2+ chars)");
+                } else setHint(nameInput, "", true);
+
+                // Validate phone
+                if (!phoneKSA.test(phoneInput.value.trim())) {
+                    errors.push(phoneInput);
+                    setHint(phoneInput, "Use format: 05XXXXXXXX (10 digits)");
+                } else setHint(phoneInput, "", true);
+
+                // Validate email
+                if (!emailRx.test(emailInput.value.trim())) {
+                    errors.push(emailInput);
+                    setHint(emailInput, "Enter a valid email");
+                } else setHint(emailInput, "", true);
+
+                // Validate persons
+                if (!personsSel.value) {
+                    errors.push(personsSel);
+                    personsSel.style.outline = "2px solid #ef4444";
+                    infoBar.textContent = "Please choose number of persons";
+                    infoBar.style.color = "#b91c1c";
+                } else {
+                    personsSel.style.outline = "1px solid #e5e7eb";
+                }
+
+                if (errors.length) {
+                    errors[0].scrollIntoView({ behavior: "smooth", block: "center" });
+                    return;
+                }
+
+                const total = priceMap.get(personsSel.value) ?? 0;
+                alert(
+                    `Thanks ${nameInput.value.trim()}!\n` +
+                    `Your reservation summary:\n` +
+                    `Phone: ${phoneInput.value.trim()}\n` +
+                    `Email: ${emailInput.value.trim()}\n` +
+                    `Seating: ${seating.value.trim() || "—"}\n` +
+                    `Persons: ${personsSel.value}\n` +
+                    `Price: ${total} SAR`
+                );
+
+                form.reset();
+                infoBar.textContent = "";
+                localStorage.removeItem("lineyou_form");
+                if (tableCap) tableCap.innerHTML = "<strong>List of tickets</strong>";
+            });
+
+            // Reset confirmation
+            resetBtn?.addEventListener("click", (e) => {
+                const ok = confirm("Clear all fields?");
+                if (!ok) e.preventDefault();
+                else {
+                    localStorage.removeItem("lineyou_form");
+                    infoBar.textContent = "";
+                    [nameInput, phoneInput, emailInput, personsSel].forEach(el => setHint(el, ""));
+                }
+            });
+
+            /* ===== Helpers in scope ===== */
+            function updatePriceUI() {
+                const persons = personsSel.value;
+                const price = priceMap.get(persons);
+
+                if (price) {
+                    infoBar.textContent = `Selected: ${persons} persons • Price: ${price} SAR`;
+                    infoBar.style.color = "#065f46";
+                    if (tableCap) tableCap.innerHTML = `<strong>List of tickets</strong> — ${persons}p • ${price} SAR`;
+                } else {
+                    infoBar.textContent = "";
+                    if (tableCap) tableCap.innerHTML = "<strong>List of tickets</strong>";
+                }
+            }
+
+            function persist() {
+                const payload = {
+                    name: nameInput?.value?.trim() || "",
+                    phone: phoneInput?.value?.trim() || "",
+                    email: emailInput?.value?.trim() || "",
+                    seating: seating?.value?.trim() || "",
+                    persons: personsSel?.value || ""
+                };
+                try { localStorage.setItem("lineyou_form", JSON.stringify(payload)); } catch { /* ignore */ }
+            }
+        });
+
+
+
+
+
+    </script>
+</head>
+
+<body>
+    <div class="container">
+        <header>
+            <h1>Welcome to LineYou</h1>
+        </header>
+
+        <p><strong>Enjoy Your reservation</strong></p>
+
+        <img src="LinePITest.jpeg" width="500" height="300"
+            alt="When customers wait a long time, they may get angry or upset" />
+
+        <div class="table-wrap">
+            <table>
+                <caption><strong>List of tickets</strong></caption>
+                <thead>
+                    <tr>
+                        <th>Persons</th>
+                        <th>Details</th>
+                        <th>Price</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td>2 Persons</td>
+                        <td>1 couple</td>
+                        <td>4 SAR</td>
+                    </tr>
+                    <tr>
+                        <td>4 Persons</td>
+                        <td>2 couples / 2 children</td>
+                        <td>5 SAR</td>
+                    </tr>
+                    <tr>
+                        <td>6 Persons</td>
+                        <td>2 couples / 4 children</td>
+                        <td>6 SAR</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Reservation Form -->
+        <form novalidate action="#" method="post">
+            <h2>Make a Reservation</h2>
+
+            <div>
+                <label for="fullName">Name</label>
+                <input type="text" id="fullName" name="name" placeholder="Enter your name" required />
+            </div>
+
+            <div>
+                <label for="phone">Phone number</label>
+                <input type="tel" id="phone" name="phone" maxlength="10" placeholder="05XXXXXXXX" required />
+            </div>
+
+            <div>
+                <label for="email">Email</label>
+                <input type="email" id="email" name="email" placeholder="name@example.com" required />
+            </div>
+
+            <div>
+                <label for="seating">Indoor or outdoor</label>
+                <input type="text" id="seating" name="seating" placeholder="Enter Your Place" />
+            </div>
+
+            <label for="persons">How many persons?</label>
+            <select id="persons" name="persons" required>
+                <option value="">-- Select --</option>
+                <option value="2">2 Persons</option>
+                <option value="4">4 Persons</option>
+                <option value="6">6 Persons</option>
+            </select>
+
+            <div class="form-buttons">
+                <input type="submit" value="Send" />
+                <input type="reset" value="Clear" />
+            </div>
+        </form>
+
+        <footer>
+            <h3>My Accounts</h3>
+            <ul>
+                <li><strong><a href="https://www.linkedin.com/in/faisal-al-mogharbel-3860a2339/">LinkedIn</a></strong>
+                </li>
+                <li><strong><a href="https://x.com/Faisalmoghrbel">Twitter</a></strong></li>
+            </ul>
+            <p>&copy; 2025 LineYou. All Rights Reserved.</p>
+        </footer>
+    </div>
+</body>
+
+</html>
